@@ -1,0 +1,811 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="robots" content="noindex"><script src="firebase/firebase-app-compat.js"></script><script src="firebase/firebase-auth-compat.js"></script><script src="firebase/firebase-firestore-compat.js"></script><script src="config.js"></script><script src="puente.js"></script></head><body>
+<title>Calendario RKS 2027</title>
+<meta name="claude:search" content="Calendario anual de inventarios de tiendas para 2027, con vistas por año, mes y tienda, periodos sin inventarios y eventos clave en color. Se pueden mover fechas, marcar inventarios procesados y descargar un Excel en colores en el que cada tienda elige su número y ve sus fechas.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: barra fija con vistas (Año / Mes / Tiendas) + lienzo; panel lateral de día para editar */
+:root{
+  --bg:#f3f4f6; --surface:#ffffff; --surface-2:#eceef2; --ink:#16181d; --muted:#626977; --line:#d9dce3;
+  --calz:#1f4fd1; --calz-soft:#dfe7fc; --tex:#c2185b; --tex-soft:#fbe0ea;
+  --block:#9aa1ae; --block-bg:#e6e8ed; --warn:#b45309; --warn-soft:#fdecc8; --bad:#c62828; --bad-soft:#fde2e2; --ok:#1b7f4b; --ok-soft:#d5f2e1;
+  --focus:#1f4fd1;
+  --ev-ret:#c2410c; --ev-ret-soft:#fde3cf; --ev-bf:#5b21b6; --ev-bf-soft:#e9defc; --ev-reb:#0f766e; --ev-reb-soft:#cdeee9; --ev-otro:#4b5563; --ev-otro-soft:#e5e7eb;
+  --f-display:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-body:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+  --r:8px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#111318; --surface:#191c22; --surface-2:#22262e; --ink:#eceef2; --muted:#9aa1ae; --line:#2e333d;
+  --calz:#7ea2ff; --calz-soft:#1d2a4d; --tex:#ff7fb0; --tex-soft:#46192d;
+  --block:#6b7280; --block-bg:#1e2128; --warn:#f2b45a; --warn-soft:#3d2b0e; --bad:#ff8a80; --bad-soft:#401a1a; --ok:#5fd39a; --ok-soft:#123a29; --focus:#7ea2ff; --ev-ret:#ff9a5c; --ev-ret-soft:#4a2410; --ev-bf:#c4a5ff; --ev-bf-soft:#2e1d52; --ev-reb:#4fd1c0; --ev-reb-soft:#0f3833; --ev-otro:#b0b7c3; --ev-otro-soft:#2a2f38; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#111318; --surface:#191c22; --surface-2:#22262e; --ink:#eceef2; --muted:#9aa1ae; --line:#2e333d;
+  --calz:#7ea2ff; --calz-soft:#1d2a4d; --tex:#ff7fb0; --tex-soft:#46192d;
+  --block:#6b7280; --block-bg:#1e2128; --warn:#f2b45a; --warn-soft:#3d2b0e; --bad:#ff8a80; --bad-soft:#401a1a; --ok:#5fd39a; --ok-soft:#123a29; --focus:#7ea2ff; --ev-ret:#ff9a5c; --ev-ret-soft:#4a2410; --ev-bf:#c4a5ff; --ev-bf-soft:#2e1d52; --ev-reb:#4fd1c0; --ev-reb-soft:#0f3833; --ev-otro:#b0b7c3; --ev-otro-soft:#2a2f38; color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.45}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1400px;margin:0 auto}
+
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding-block:12px}
+.brand{display:flex;align-items:baseline;gap:10px;margin-right:auto}
+.brand h1{font-family:var(--f-display);font-stretch:118%;font-weight:800;font-size:22px;letter-spacing:.01em;margin:0;text-wrap:balance}
+.brand .yr{font-family:var(--f-mono);font-weight:600;font-size:13px;color:var(--muted)}
+.tabs{display:flex;background:var(--surface-2);border-radius:999px;padding:3px}
+.tabs button{border:0;background:transparent;padding:6px 14px;border-radius:999px;font-weight:600;color:var(--muted)}
+.tabs button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tools input[type=search]{width:150px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:var(--bg)}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 10px;font-size:12px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.btn{border:1px solid var(--line);background:var(--surface);padding:6px 12px;border-radius:999px;font-weight:600;font-size:13px}
+.btn.primary{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.btn.danger{color:var(--bad);border-color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+.summary{display:flex;flex-wrap:wrap;gap:8px 28px;padding-block:16px 4px;align-items:flex-end}
+.stat{display:flex;flex-direction:column}
+.stat b{font-family:var(--f-mono);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-left:auto;font-size:12px;color:var(--muted);align-items:center}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.sw.c{background:var(--calz)} .sw.t{background:var(--tex)}
+.sw.b{background:repeating-linear-gradient(135deg,var(--block) 0 2px,transparent 2px 5px);border:1px solid var(--block)}
+.sw.w{background:var(--bad)}
+.sw.ev{background:var(--ev)}
+[data-ev="ret"]{--ev:var(--ev-ret);--evs:var(--ev-ret-soft)} [data-ev="bf"]{--ev:var(--ev-bf);--evs:var(--ev-bf-soft)}
+[data-ev="reb"]{--ev:var(--ev-reb);--evs:var(--ev-reb-soft)} [data-ev="otro"]{--ev:var(--ev-otro);--evs:var(--ev-otro-soft)}
+.evpill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 8px;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;background:var(--ev);color:var(--surface);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.evtags{display:flex;flex-wrap:wrap;gap:4px;margin:-2px 0 8px}
+.dcell.ev{background:var(--evs);color:var(--ev);box-shadow:inset 0 3px 0 var(--ev)}
+.dcell.ev.blk{background:repeating-linear-gradient(135deg,var(--evs) 0 3px,var(--surface) 3px 5px)}
+.dcell.ev.over{box-shadow:inset 0 3px 0 var(--ev),inset 0 0 0 1.5px var(--bad)}
+.day.ev{background:var(--evs);border-color:var(--ev);box-shadow:inset 0 4px 0 var(--ev)}
+.day.ev.blk{background:repeating-linear-gradient(135deg,var(--evs) 0 6px,var(--surface) 6px 12px)}
+.day.we.ev .evpill{padding:1px 5px;font-size:9px}
+.eitem{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;border-radius:6px;background:var(--evs);border:1px solid var(--ev);border-left-width:5px}
+.eitem input,.eitem select{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--surface);font-size:12px}
+.eitem input[type=date]{font-family:var(--f-mono);width:130px}
+.eitem input[type=text]{flex:1;min-width:110px}
+.status{font-size:12px;color:var(--muted);padding-block:4px}
+.status.err{color:var(--bad)}
+
+main{padding-block:12px 48px}
+.view[hidden]{display:none}
+
+/* PROCESADOS / PENDIENTES */
+.chip.done.c,.chip.done.t{background:var(--ok-soft);color:var(--ok)}
+.chip.done.c{box-shadow:inset 3px 0 0 var(--calz)} .chip.done.t{box-shadow:inset 3px 0 0 var(--tex)}
+.dcell .bar i.d{background:var(--ok)}
+.sw.d{background:var(--ok)}
+.savestate{font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.savestate.ok{color:var(--ok)} .savestate.err{color:var(--bad)}
+.perm{margin-top:10px;padding:10px 12px;border-radius:var(--r);background:var(--bad-soft);color:var(--bad);font-size:13px;font-weight:600}
+.chip .ck{color:var(--ok);font-weight:800}
+.dcell.alldone::after{content:"✓";position:absolute;top:0;right:2px;font-size:9px;font-weight:800;color:var(--ok)}
+.okc{font-family:var(--f-mono);font-size:11px;color:var(--ok);font-weight:600}
+.tray{margin-top:10px;padding:10px 12px;border:1.5px dashed var(--warn);background:var(--warn-soft);border-radius:var(--r);display:flex;flex-direction:column;gap:8px}
+.tray h3{margin:0;font-size:13px;color:var(--warn);font-family:var(--f-display);font-stretch:110%;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.tray h3 small{font-weight:400;font-family:var(--f-body);font-stretch:100%;color:var(--muted)}
+.tlist{display:flex;flex-wrap:wrap;gap:8px}
+.titem{display:flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.titem .gap{margin:0}
+.titem input[type=date]{border:1px solid var(--line);border-radius:6px;padding:2px 5px;background:var(--bg);font-family:var(--f-mono);font-size:12px}
+.tick{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer}
+.tick input{width:18px;height:18px;accent-color:var(--ok);cursor:pointer}
+.tick.on{color:var(--ok)}
+.ditem.done{background:color-mix(in srgb,var(--ok) 8%,var(--surface))}
+.btn.sm{padding:3px 9px;font-size:12px}
+.dactions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pendtag{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.05em;padding:1px 6px;border-radius:4px;background:var(--warn-soft);color:var(--warn);text-transform:uppercase}
+
+.statbtn{border:0;background:none;padding:0;text-align:left;font:inherit;color:inherit;cursor:pointer;border-radius:6px}
+.statbtn:hover span{color:var(--ink)}
+.warnp{margin-top:10px;padding:10px 12px;border:1.5px solid var(--bad);background:var(--bad-soft);border-radius:var(--r);display:flex;flex-direction:column;gap:8px}
+.warnp h3{margin:0;font-size:13px;color:var(--bad);font-family:var(--f-display);font-stretch:110%}
+.witem{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+.witem .why{font-size:12px;color:var(--bad);font-weight:600}
+.witem input[type=date]{border:1px solid var(--line);border-radius:6px;padding:2px 5px;background:var(--bg);font-family:var(--f-mono);font-size:12px}
+
+/* AÑO */
+.year{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.mcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px;min-width:0}
+.mcard h3{margin:0 0 8px;display:flex;justify-content:space-between;align-items:baseline;font-family:var(--f-display);font-stretch:110%;font-size:15px;font-weight:700}
+.mcard h3 button{border:0;background:none;padding:0;font:inherit}
+.mcard h3 small{font-family:var(--f-mono);font-size:11px;color:var(--muted);font-weight:400}
+.mini{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.mini .dow{font-size:10px;color:var(--muted);text-align:center;padding-bottom:2px}
+.dcell{position:relative;aspect-ratio:1/1;border-radius:4px;border:0;background:var(--surface-2);font-family:var(--f-mono);font-size:10px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--muted);max-width:100%}
+.dcell.empty{background:transparent;cursor:default}
+.dcell.we{background:transparent}
+.dcell.blk{background:repeating-linear-gradient(135deg,var(--block-bg) 0 3px,var(--surface) 3px 6px);color:var(--block)}
+.dcell.has{color:var(--ink);font-weight:600}
+.dcell .n{font-size:9px;line-height:1;font-weight:600}
+.dcell .bar{display:flex;gap:1px;height:3px;width:70%}
+.dcell .bar i{flex:1;border-radius:1px}
+.dcell .bar i.c{background:var(--calz)} .dcell .bar i.t{background:var(--tex)}
+.dcell.over{box-shadow:inset 0 0 0 1.5px var(--bad)}
+.dcell.hit{box-shadow:inset 0 0 0 2px var(--ink)}
+.dcell.today{text-decoration:underline}
+.dcell:not(.empty):hover{outline:1px solid var(--muted)}
+
+/* MES */
+.mhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}
+.mhead h2{margin:0;font-family:var(--f-display);font-stretch:118%;font-size:26px;font-weight:800;min-width:170px}
+.mpills{display:flex;flex-wrap:wrap;gap:4px}
+.mpills button{border:1px solid var(--line);background:var(--surface);border-radius:999px;font-size:12px;padding:3px 9px;color:var(--muted)}
+.mpills button[aria-current="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.mscroll{overflow-x:auto}
+.mgrid{display:grid;grid-template-columns:repeat(5,minmax(120px,1fr)) repeat(2,minmax(56px,.45fr));gap:6px;min-width:760px}
+.mgrid .dow{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:0 4px}
+.day{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-height:118px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.day.out{visibility:hidden}
+.day.we{background:transparent;border-style:dashed}
+.day.blk{background:repeating-linear-gradient(135deg,var(--block-bg) 0 6px,var(--surface) 6px 12px)}
+.day.over{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}
+.day.drop{outline:2px dashed var(--calz);outline-offset:-3px}
+.day .dh{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.day .num{font-family:var(--f-mono);font-weight:600;font-size:13px;border:0;background:none;padding:0}
+.day .cnt{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.day .cnt.bad{color:var(--bad);font-weight:600}
+.day .blab{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--block);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{border:0;border-radius:5px;padding:2px 6px;font-family:var(--f-mono);font-size:12px;font-weight:600;line-height:1.4;display:inline-flex;gap:4px;align-items:center;touch-action:manipulation}
+.chip.c{background:var(--calz-soft);color:var(--calz)}
+.chip.t{background:var(--tex-soft);color:var(--tex)}
+.chip.warn{box-shadow:inset 0 0 0 1.5px var(--warn)}
+.chip.dim{opacity:.25}
+.chip.hit{box-shadow:inset 0 0 0 2px currentColor}
+.chip sup{font-size:9px;opacity:.7;font-weight:400}
+.chip[draggable="true"]{cursor:grab}
+.day .add{margin-top:auto;align-self:flex-start;border:1px dashed var(--line);background:transparent;border-radius:5px;font-size:11px;color:var(--muted);padding:1px 6px}
+
+/* TIENDAS */
+.tbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.tbar .hint{font-size:12px;color:var(--muted);margin-right:auto}
+.tscroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+table{border-collapse:collapse;width:100%;min-width:860px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--surface);cursor:pointer;white-space:nowrap}
+td.store{font-family:var(--f-mono);font-weight:600}
+td input[type=date]{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--bg);font-family:var(--f-mono);font-size:12px;width:132px}
+td input.warn{border-color:var(--warn);background:var(--warn-soft)}
+.gap{font-family:var(--f-mono);font-size:11px;color:var(--muted);display:block;margin-top:2px}
+.gap.short{color:var(--warn)}
+.tag{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:4px;text-transform:uppercase}
+.tag.t{background:var(--tex-soft);color:var(--tex)}
+.tag.warn{background:var(--warn-soft);color:var(--warn)}
+.tag.ok{color:var(--ok)}
+.iconbtn{border:0;background:none;color:var(--muted);padding:2px 6px;border-radius:4px;font-size:16px;line-height:1}
+.iconbtn:hover{background:var(--surface-2);color:var(--ink)}
+
+/* AJUSTES */
+.cfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
+.panel h3{margin:0 0 10px;font-family:var(--f-display);font-stretch:110%;font-size:16px}
+.panel p{margin:0 0 10px;color:var(--muted);font-size:13px;max-width:65ch}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.row input,.row select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:var(--bg)}
+.row input[type=number]{width:70px}
+.row input[type=text]{flex:1;min-width:120px}
+.blist{display:flex;flex-direction:column;gap:6px}
+.bitem{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;border-radius:6px;background:repeating-linear-gradient(135deg,var(--block-bg) 0 6px,transparent 6px 12px);border:1px solid var(--line)}
+.bitem input{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--surface);font-size:12px}
+.bitem input[type=date]{font-family:var(--f-mono);width:130px}
+.bitem input[type=text]{flex:1;min-width:110px}
+
+/* DRAWER / DIALOG */
+.scrim{position:fixed;inset:0;background:rgba(10,12,16,.35);z-index:20}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:var(--surface);z-index:21;border-left:1px solid var(--line);display:flex;flex-direction:column;
+  padding:calc(16px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) 16px;overflow-y:auto;gap:14px}
+.drawer h2{margin:0;font-family:var(--f-display);font-stretch:115%;font-size:20px;text-wrap:balance}
+.drawer .sub{color:var(--muted);font-size:13px;margin-top:2px}
+.dlist{display:flex;flex-direction:column;gap:6px}
+.ditem{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:6px}
+.ditem .chip{font-size:13px}
+.ditem input[type=date]{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--bg);font-family:var(--f-mono);font-size:12px}
+.ditem input[type=text]{flex:1;min-width:100px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--bg);font-size:12px}
+.ditem select{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--bg);font-size:12px}
+.form{display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--surface-2);border-radius:var(--r)}
+.form label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.form input,.form select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--surface)}
+.notice{font-size:12px;padding:8px 10px;border-radius:6px;background:var(--warn-soft);color:var(--warn)}
+.notice.bad{background:var(--bad-soft);color:var(--bad)}
+.confirm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border-radius:6px;background:var(--bad-soft);color:var(--bad);font-size:13px}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--surface);padding:8px 14px;border-radius:999px;font-size:13px;z-index:30;max-width:calc(100% - 32px)}
+.empty-state{background:var(--surface);border:1px dashed var(--line);border-radius:var(--r);padding:28px;text-align:center;color:var(--muted)}
+@media (max-width:640px){.brand h1{font-size:19px}.tools input[type=search]{width:120px}.legend{margin-left:0}}
+@media (prefers-reduced-motion:no-preference){.drawer{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(24px);opacity:.6}}}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><h1>Calendario RKS</h1><span class="yr">2027 · INVENTARIOS</span></div>
+    <div class="tabs" role="tablist" aria-label="Vista">
+      <button role="tab" id="tab-ano" data-view="ano" aria-selected="true">Año</button>
+      <button role="tab" id="tab-mes" data-view="mes" aria-selected="false">Mes</button>
+      <button role="tab" id="tab-tiendas" data-view="tiendas" aria-selected="false">Tiendas</button>
+      <button role="tab" id="tab-ajustes" data-view="ajustes" aria-selected="false">Ajustes</button>
+    </div>
+    <div class="tools">
+      <input type="search" id="q" placeholder="Buscar tienda (ej. 57)" aria-label="Buscar tienda">
+      <div class="seg" role="group" aria-label="Tipo">
+        <button data-tipo="ALL" aria-pressed="true">Todo</button>
+        <button data-tipo="CALZADO" aria-pressed="false">Calzado</button>
+        <button data-tipo="TEXTIL" aria-pressed="false">Textil</button>
+      </div>
+      <div class="seg" role="group" aria-label="Ronda">
+        <button data-ronda="0" aria-pressed="true">R*</button>
+        <button data-ronda="1" aria-pressed="false">R1</button>
+        <button data-ronda="2" aria-pressed="false">R2</button>
+        <button data-ronda="3" aria-pressed="false">R3</button>
+      </div>
+      <span class="savestate" id="saveState" role="status"></span>
+      <button class="btn" id="exportBtn" hidden>Descargar Excel</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="summary" id="summary">
+    <div class="stat"><b id="sStores">–</b><span>Tiendas activas</span></div>
+    <div class="stat"><b id="sInv">–</b><span>Inventarios</span></div>
+    <div class="stat"><b id="sDone">–</b><span>Procesados</span></div>
+    <div class="stat"><b id="sPend">–</b><span>Sin fecha nueva</span></div>
+    <div class="stat"><b id="sR">–</b><span>R1 · R2 · R3 (calzado)</span></div>
+    <button class="stat statbtn" id="warnBtn" aria-expanded="false" title="Ver avisos"><b id="sWarn">–</b><span>Avisos ▾</span></button>
+    <div class="legend">
+      <span><i class="sw c"></i>Calzado (+compl., underwear, Rubia, comestibles)</span>
+      <span><i class="sw t"></i>Textil</span>
+      <span><i class="sw d"></i>Procesado</span>
+      <span><i class="sw b"></i>Sin inventarios</span>
+      <span data-ev="ret"><i class="sw ev"></i>Retiradas</span>
+      <span data-ev="bf"><i class="sw ev"></i>Black Friday</span>
+      <span data-ev="reb"><i class="sw ev"></i>Rebajas</span>
+    </div>
+  </div>
+  <div class="status" id="status" role="status">Cargando calendario…</div>
+  <div class="perm" id="perm" hidden>No tienes permiso de edición: tus cambios no se guardan. Pide al propietario acceso de <u>Colaborador</u> desde el menú Compartir.</div>
+  <section class="warnp" id="warnPanel" hidden aria-label="Avisos"></section>
+  <section class="tray" id="tray" hidden aria-label="Pendientes de nueva fecha"></section>
+</div>
+
+<main class="wrap">
+  <section class="view" id="view-ano" aria-labelledby="tab-ano"><div class="year" id="year"></div></section>
+
+  <section class="view" id="view-mes" aria-labelledby="tab-mes" hidden>
+    <div class="mhead">
+      <button class="btn" id="prevM" aria-label="Mes anterior">←</button>
+      <h2 id="mTitle">Enero</h2>
+      <button class="btn" id="nextM" aria-label="Mes siguiente">→</button>
+      <div class="mpills" id="mpills"></div>
+    </div>
+    <p class="status" style="margin:0 0 8px">Arrastra una tienda a otro día para moverla. Pulsa sobre ella para editarla o sobre el número del día para ver el detalle.</p>
+    <div class="mscroll"><div class="mgrid" id="mgrid"></div></div>
+  </section>
+
+  <section class="view" id="view-tiendas" aria-labelledby="tab-tiendas" hidden>
+    <div class="tbar">
+      <span class="hint">Cambia cualquier fecha directamente en la tabla. Se guarda al momento para todo el equipo.</span>
+      <button class="btn primary" id="addStoreBtn">+ Añadir tienda</button>
+    </div>
+    <div class="form" id="addStoreForm" hidden style="margin-bottom:10px">
+      <div class="row">
+        <input type="number" id="nsNum" min="1" placeholder="Nº tienda" aria-label="Número de tienda">
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="nsTex"> Tiene textil</label>
+        <button class="btn primary" id="nsSave">Crear con 3 inventarios vacíos</button>
+        <button class="btn" id="nsCancel">Cancelar</button>
+      </div>
+    </div>
+    <div class="tscroll"><table id="ttable"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="view" id="view-ajustes" aria-labelledby="tab-ajustes" hidden>
+    <div class="cfg">
+      <div class="panel">
+        <h3>Capacidad diaria</h3>
+        <p>Máximo de tiendas por día. Los días que lo superan se marcan en rojo.</p>
+        <div class="row"><label for="capC">Máximo de inventarios por día (calzado + textil)</label><input type="number" id="capC" min="1" max="20"></div>
+        <p>En los eventos puedes poner un máximo distinto para esos días (por ejemplo, vacaciones de una compañera).</p>
+      </div>
+      <div class="panel">
+        <h3>Tiendas que no pueden coincidir</h3>
+        <p>Dos tiendas del mismo grupo el mismo día generan un aviso. Escribe los números separados por comas.</p>
+        <div class="row"><label for="grpF" style="min-width:90px">Fáciles</label><input type="text" id="grpF" data-grp="faciles"></div>
+        <div class="row"><label for="grpC" style="min-width:90px">Conflictivas</label><input type="text" id="grpC" data-grp="conflictivas"></div>
+      </div>
+      <div class="panel" style="grid-column:1/-1">
+        <h3>Periodos sin inventarios</h3>
+        <p>Semanas en las que no se programan inventarios. Si una tienda cae dentro, se marca con aviso.</p>
+        <div class="blist" id="blist"></div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="addBlk">+ Añadir periodo</button></div>
+      </div>
+      <div class="panel" style="grid-column:1/-1">
+        <h3>Eventos clave</h3>
+        <p>Semanas marcadas por un motivo importante (retiradas, Black Friday, rebajas…). Se pintan en su color en el calendario.</p>
+        <div class="blist" id="elist"></div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="addEv">+ Añadir evento</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-modal="true" role="dialog" aria-labelledby="dTitle"></aside>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+(() => {
+const YEAR = 2027;
+const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+const DOW = ["L","M","X","J","V","S","D"];
+const DOWL = ["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const S = { stores:new Map(), config:{capTotal:6,bloqueos:[],eventos:[],grupos:{faciles:[],conflictivas:[]}}, db:null, canWrite:true,
+  view:"ano", month:new Date().getFullYear()===YEAR ? new Date().getMonth() : 1, q:"", tipo:"ALL", ronda:0,
+  sort:{key:"id",dir:1}, drawerDate:null, loaded:false, confirmDel:null };
+
+try { const v = localStorage.getItem("rks27-view"); if (v) S.view = v; const m = localStorage.getItem("rks27-month"); if (m) S.month = +m; } catch(e){}
+if (location.hash && ["ano","mes","tiendas","ajustes"].includes(location.hash.slice(1))) S.view = location.hash.slice(1);
+
+/* ---------- fechas ---------- */
+const pad = n => String(n).padStart(2,"0");
+const iso = (y,m,d) => `${y}-${pad(m+1)}-${pad(d)}`;
+const parse = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y,m-1,d); };
+const dowIdx = s => (parse(s).getDay()+6)%7;
+const fmt = s => { const d = parse(s); return `${DOWL[(d.getDay()+6)%7].slice(0,3)} ${d.getDate()} ${MESES[d.getMonth()].slice(0,3).toLowerCase()}`; };
+const fmtLong = s => { const d = parse(s); return `${DOWL[(d.getDay()+6)%7]} ${d.getDate()} de ${MESES[d.getMonth()].toLowerCase()}`; };
+const daysBetween = (a,b) => Math.round((parse(b)-parse(a))/864e5);
+const todayIso = (() => { const t = new Date(); return iso(t.getFullYear(), t.getMonth(), t.getDate()); })();
+const blockOf = s => S.config.bloqueos.find(b => b.ini <= s && s <= b.fin);
+const EVK = {ret:"Retiradas", bf:"Black Friday", reb:"Rebajas", otro:"Otro"};
+const inYear = f => typeof f==="string" && f.startsWith(YEAR+"-");
+const needsDate = inv => !!inv.pendiente || !inYear(inv.fecha);
+const evOf = s => (S.config.eventos||[]).filter(e => e.ini <= s && s <= e.fin);
+
+/* ---------- derivados ---------- */
+let byDate = new Map(), warnCount = 0;
+function storeLabel(id){ return "T" + id; }
+function visible(inv){ return (S.tipo==="ALL" || inv.tipo===S.tipo) && (!S.ronda || inv.ronda===S.ronda); }
+function matchQ(id){ if (!S.q) return false; const q = S.q.replace(/^t/i,""); return String(id) === q; }
+function derive(){
+  byDate = new Map(); warnCount = 0;
+  for (const [id, st] of S.stores){
+    for (const inv of (st.inv||[])){
+      if (!inYear(inv.fecha)) continue;
+      if (!byDate.has(inv.fecha)) byDate.set(inv.fecha, []);
+      byDate.get(inv.fecha).push({id, inv});
+    }
+  }
+  for (const [f, list] of byDate) list.sort((a,b)=> a.inv.tipo.localeCompare(b.inv.tipo) || a.id-b.id);
+}
+function dayCounts(f){ const l = byDate.get(f)||[]; let c=0,t=0; for (const x of l){ if(x.inv.tipo==="TEXTIL") t++; else c++; } return {c,t}; }
+function capFor(f){ const caps = evOf(f).map(e=>+e.cap).filter(n=>n>0); return caps.length ? Math.min(...caps) : (S.config.capTotal||6); }
+function clashes(f){
+  const ids = new Set((byDate.get(f)||[]).map(x=>x.id)), out = [];
+  const g = S.config.grupos||{};
+  for (const [k,label] of [["faciles","fáciles"],["conflictivas","conflictivas"]]){
+    const hit = (g[k]||[]).filter(n=>ids.has(n)); if (hit.length>1) out.push(`Coinciden tiendas ${label}: ${hit.map(storeLabel).join(", ")}`);
+  }
+  return out;
+}
+function isOver(f){ const {c,t} = dayCounts(f); return c + t > capFor(f) || clashes(f).length > 0; }
+function invWarn(inv){
+  if (needsDate(inv)) return "";
+  if (!inv.fecha) return "Sin fecha";
+  if (!inv.fecha.startsWith(String(YEAR))) return "Fuera de 2027";
+  const b = blockOf(inv.fecha); if (b) return "Cae en periodo sin inventarios: " + (b.label||"bloqueado");
+  if (dowIdx(inv.fecha) >= 5) return "Fin de semana";
+  return "";
+}
+
+/* ---------- render ---------- */
+function render(){
+  derive();
+  // resumen
+  let total=0, r=[0,0,0], warns=0;
+  for (const [id,st] of S.stores){ for (const inv of st.inv||[]){ total++; if(inv.tipo==="CALZADO" && inv.ronda>=1 && inv.ronda<=3) r[inv.ronda-1]++; if (invWarn(inv)) warns++; } }
+  let overDays = 0; for (const f of byDate.keys()) if (isOver(f)) overDays++;
+  warnCount = warns + overDays;
+  $("#sStores").textContent = S.stores.size; $("#sInv").textContent = total;
+  $("#sR").textContent = r.join(" · "); $("#sWarn").textContent = warnCount;
+  $("#sWarn").style.color = warnCount ? "var(--bad)" : "var(--ok)";
+  let done = 0, pend = 0; for (const [,st] of S.stores) for (const inv of st.inv||[]){ if (inv.hecho) done++; if (needsDate(inv)) pend++; }
+  $("#sDone").textContent = `${done}/${total}`; $("#sPend").textContent = pend; $("#sPend").style.color = pend ? "var(--warn)" : "";
+  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", b.dataset.view===S.view);
+  for (const v of ["ano","mes","tiendas","ajustes"]) $("#view-"+v).hidden = v!==S.view;
+  if (!S.loaded) return;
+  renderTray(); renderWarn();
+  if (S.view==="ano") renderYear(); else if (S.view==="mes") renderMonth(); else if (S.view==="tiendas") renderStores(); else renderConfig();
+  if (S.drawerDate) renderDrawer();
+}
+
+function renderTray(){
+  const items = [];
+  for (const [id,st] of S.stores) for (const inv of st.inv||[]) if (needsDate(inv)) items.push({id, inv});
+  const t = $("#tray"); t.hidden = !items.length || S.view==="ajustes"; if (t.hidden) return;
+  if (t.contains(document.activeElement)) return;
+  items.sort((a,b)=>(a.inv.fechaAnterior||"").localeCompare(b.inv.fechaAnterior||"") || a.id-b.id);
+  t.innerHTML = `<h3>Pendientes de nueva fecha · ${items.length}<small>${S.canWrite ? (S.view==="mes" ? "Arrástralas a un día o elige la fecha" : "Elige la nueva fecha cuando la tengáis") : ""}</small></h3>
+    <div class="tlist">${items.map(x=>`<div class="titem">${chip(x,{drag:true})}
+      <span class="gap">${esc(x.inv.tipo.toLowerCase())}${x.inv.pendiente ? (x.inv.fechaAnterior?` · antes ${esc(fmt(x.inv.fechaAnterior))}`:"") : (x.inv.fecha ? ` · fecha no válida: ${esc(x.inv.fecha.split("-").reverse().join("/"))}` : " · sin fecha")}</span>
+      ${S.canWrite?`<input type="date" min="${YEAR}-01-01" max="${YEAR}-12-31" data-store="${x.id}" data-inv="${esc(x.inv.id)}" aria-label="Nueva fecha para ${storeLabel(x.id)}">`:""}
+    </div>`).join("")}</div>`;
+}
+
+function renderWarn(){
+  const panel = $("#warnPanel"), btn = $("#warnBtn");
+  const rows = [];
+  for (const [id,st] of S.stores) for (const inv of st.inv||[]){ const w = invWarn(inv); if (w) rows.push({id, inv, w}); }
+  const overDays = [...byDate.keys()].filter(isOver).sort();
+  const n = rows.length + overDays.length;
+  btn.setAttribute("aria-expanded", S.showWarn && n ? "true" : "false");
+  panel.hidden = !S.showWarn || !n; if (panel.hidden) return;
+  if (panel.contains(document.activeElement)) return;
+  rows.sort((a,b)=>(a.inv.fecha||"").localeCompare(b.inv.fecha||"") || a.id-b.id);
+  panel.innerHTML = `<h3>Avisos · ${n}</h3>
+    ${rows.map(x=>`<div class="witem">${chip(x)}<span class="why">${esc(x.w)}</span><span class="gap" style="margin:0">${esc(fmt(x.inv.fecha))}</span>
+      ${S.canWrite?`<input type="date" min="${YEAR}-01-01" max="${YEAR}-12-31" value="${esc(x.inv.fecha)}" data-store="${x.id}" data-inv="${esc(x.inv.id)}" aria-label="Cambiar fecha de ${storeLabel(x.id)}">`:""}
+      <button class="btn sm" data-day="${esc(x.inv.fecha)}">Ver día</button></div>`).join("")}
+    ${overDays.map(f=>{ const {c,t}=dayCounts(f); const why = [...(c+t>capFor(f)?[`Supera el máximo (${c+t} de ${capFor(f)})`]:[]), ...clashes(f)].join(" · "); return `<div class="witem"><span class="why">${esc(why)}</span><span class="gap" style="margin:0">${esc(fmtLong(f))}</span><button class="btn sm" data-day="${f}">Ver día</button></div>`; }).join("")}`;
+}
+
+function renderYear(){
+  let html = "";
+  for (let m=0;m<12;m++){
+    const first = new Date(YEAR,m,1), nd = new Date(YEAR,m+1,0).getDate(), off=(first.getDay()+6)%7;
+    let mc=0, mt=0, cells = DOW.map(d=>`<div class="dow">${d}</div>`).join("");
+    for (let i=0;i<off;i++) cells += `<button class="dcell empty" tabindex="-1" aria-hidden="true"></button>`;
+    for (let d=1; d<=nd; d++){
+      const f = iso(YEAR,m,d), list = (byDate.get(f)||[]).filter(x=>visible(x.inv));
+      const c = list.filter(x=>x.inv.tipo==="CALZADO").length, t = list.length - c; mc+=c; mt+=t;
+      const cls = ["dcell"]; const wd = (first.getDay()+6+d-1)%7;
+      if (wd>=5) cls.push("we"); if (blockOf(f)) cls.push("blk"); if (list.length) cls.push("has");
+      const evs = evOf(f); if (evs.length) cls.push("ev");
+      const allDay = byDate.get(f)||[]; if (allDay.length && allDay.every(x=>x.inv.hecho)) cls.push("alldone");
+      if (isOver(f)) cls.push("over"); if (S.q && list.some(x=>matchQ(x.id))) cls.push("hit"); if (f===todayIso) cls.push("today");
+      const bars = list.length ? `<span class="bar">${list.slice(0,12).map(x=>`<i class='${x.inv.hecho?"d":(x.inv.tipo==="TEXTIL"?"t":"c")}'></i>`).join("")}</span>` : "";
+      const b = blockOf(f);
+      cells += `<button class="${cls.join(" ")}" data-day="${f}"${evs.length?` data-ev="${esc(evs[0].tipo||"otro")}"`:""} title="${esc(fmtLong(f))}${evs.map(e=>" · "+esc(e.label)).join("")}${list.length?` · ${c} calzado, ${t} textil`:""}${b?` · ${esc(b.label)}`:""}"><span>${d}</span>${list.length?`<span class="n">${list.length}</span>`:""}${bars}</button>`;
+    }
+    const mIni = iso(YEAR,m,1), mFin = iso(YEAR,m,nd);
+    const mev = (S.config.eventos||[]).filter(e => e.ini <= mFin && e.fin >= mIni).sort((a,b)=>a.ini.localeCompare(b.ini));
+    const tags = mev.length ? `<div class="evtags">${mev.map(e=>`<span class="evpill" data-ev="${esc(e.tipo||"otro")}" title="${esc(fmt(e.ini))} → ${esc(fmt(e.fin))}">${esc(e.label)}</span>`).join("")}</div>` : "";
+    html += `<div class="mcard"><h3><button data-month="${m}">${MESES[m]}</button><small>${mc} C · ${mt} T</small></h3>${tags}<div class="mini">${cells}</div></div>`;
+  }
+  $("#year").innerHTML = html;
+}
+
+function chip(x, opts={}){
+  const {id, inv} = x; const w = invWarn(inv);
+  const cls = ["chip", inv.tipo==="TEXTIL"?"t":"c"]; if (w) cls.push("warn");
+  if (S.q && !matchQ(id)) cls.push("dim"); if (S.q && matchQ(id)) cls.push("hit"); if (inv.hecho) cls.push("done");
+  const drag = S.canWrite && opts.drag ? ` draggable="true"` : "";
+  return `<button class="${cls.join(" ")}" data-store="${id}" data-inv="${esc(inv.id)}"${drag} title="${storeLabel(id)} · ${inv.tipo} · Ronda ${inv.ronda}${inv.hecho?" · Procesado":""}${inv.pendiente?" · Pendiente de nueva fecha":""}${inv.nota?" · "+esc(inv.nota):""}${w?" · ⚠ "+esc(w):""}">${inv.hecho?'<span class="ck">✓</span>':""}${storeLabel(id)}<sup>R${inv.ronda}</sup></button>`;
+}
+
+function renderMonth(){
+  const m = S.month; $("#mTitle").textContent = MESES[m];
+  $("#mpills").innerHTML = MESES.map((n,i)=>`<button data-month="${i}" aria-current="${i===m}">${n.slice(0,3)}</button>`).join("");
+  const first = new Date(YEAR,m,1), nd = new Date(YEAR,m+1,0).getDate(), off=(first.getDay()+6)%7;
+  let html = DOWL.map(d=>`<div class="dow">${d.slice(0,3)}</div>`).join("");
+  for (let i=0;i<off;i++) html += `<div class="day out"></div>`;
+  for (let d=1; d<=nd; d++){
+    const f = iso(YEAR,m,d), wd=(off+d-1)%7, all = byDate.get(f)||[], list = all.filter(x=>visible(x.inv));
+    const {c,t} = dayCounts(f), b = blockOf(f), over = isOver(f);
+    const cls = ["day"]; if (wd>=5) cls.push("we"); if (b) cls.push("blk"); if (over) cls.push("over");
+    const evs = evOf(f); if (evs.length) cls.push("ev");
+    html += `<div class="${cls.join(" ")}" data-drop="${f}"${evs.length?` data-ev="${esc(evs[0].tipo||"otro")}"`:""}>
+      <div class="dh"><button class="num" data-day="${f}" aria-label="Ver ${esc(fmtLong(f))}">${d}</button>
+      ${all.length?`<span>${all.some(x=>x.inv.hecho)?`<span class="okc" title="Procesados">✓${all.filter(x=>x.inv.hecho).length}/${all.length}</span> `:""}<span class="cnt${over?" bad":""}" title="Calzado / textil">${c}C${t?` · ${t}T`:""}</span></span>`:(b && wd<5 && !evs.length?`<span class="blab">${esc(b.label)}</span>`:"")}</div>
+      ${b && all.length && !evs.length?`<span class="blab">${esc(b.label)}</span>`:""}
+      ${evs.map(e=>`<span class="evpill" data-ev="${esc(e.tipo||"otro")}" title="${esc(e.label)}">${esc(wd>=5 ? ((e.tipo&&e.tipo!=="otro" ? EVK[e.tipo] : e.label)||"").split(" ")[0] : e.label)}</span>`).join("")}
+      <div class="chips">${list.map(x=>chip(x,{drag:true})).join("")}</div>
+      ${S.canWrite && wd<5 ? `<button class="add" data-day="${f}" aria-label="Añadir inventario el ${esc(fmtLong(f))}">+ añadir</button>`:""}
+    </div>`;
+  }
+  $("#mgrid").innerHTML = html;
+}
+
+function storeRows(){
+  const rows = [];
+  for (const [id, st] of S.stores){
+    const inv = st.inv||[];
+    const get = (r,tipo) => inv.filter(i=>i.ronda===r && i.tipo===tipo).sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||""));
+    rows.push({id, st, textil: !!st.textil, r:[1,2,3].map(r=>({c:get(r,"CALZADO"), t:get(r,"TEXTIL")})), extra: inv.filter(i=>!(i.ronda>=1&&i.ronda<=3))});
+  }
+  const q = S.q.replace(/^t/i,"");
+  let list = q ? rows.filter(r=>String(r.id).includes(q)) : rows;
+  const k = S.sort.key, dir = S.sort.dir;
+  list.sort((a,b)=>{
+    if (k==="id") return (a.id-b.id)*dir;
+    const ri = +k.slice(1)-1; const fa = a.r[ri].c[0]?.fecha||"9", fb = b.r[ri].c[0]?.fecha||"9";
+    return (fa.localeCompare(fb) || a.id-b.id)*dir;
+  });
+  return list;
+}
+function dateInput(id, inv){
+  if (!inv) return `<span class="gap">—</span>`;
+  const w = invWarn(inv);
+  const tags = (inv.hecho?' <span class="tag ok" title="Procesado">✓</span>':"") + (inv.pendiente?' <span class="pendtag" title="Pendiente de nueva fecha">Sin fecha</span>':"");
+  return dateInputRaw(id, inv, w) + tags;
+}
+function dateInputRaw(id, inv, w){
+  return `<input type="date" min="${YEAR}-01-01" max="${YEAR}-12-31" value="${esc(inv.fecha||"")}" data-store="${id}" data-inv="${esc(inv.id)}" class="${w?"warn":""}" title="${esc(w)}" aria-label="${storeLabel(id)} ${inv.tipo} ronda ${inv.ronda}" ${S.canWrite?"":"disabled"}>`;
+}
+function renderStores(){
+  const head = `<tr><th data-sort="id">Tienda</th><th>Textil</th><th data-sort="r1">Ronda 1</th><th data-sort="r2">Ronda 2</th><th data-sort="r3">Ronda 3</th><th>Estado</th><th></th></tr>`;
+  $("#ttable thead").innerHTML = head;
+  const rows = storeRows();
+  let html = "";
+  for (const row of rows){
+    const cDates = row.r.map(x=>x.c[0]?.fecha).filter(Boolean).sort();
+    const issues = [];
+    if (row.r.some(x=>x.c.length!==1)) issues.push("Revisar nº de inventarios de calzado");
+    for (let i=1;i<cDates.length;i++) if (daysBetween(cDates[i-1],cDates[i]) < 60) issues.push("Menos de 2 meses entre inventarios");
+    for (const x of row.r) for (const inv of [...x.c,...x.t]) { const w = invWarn(inv); if (w) issues.push(storeLabel(row.id)+": "+w); }
+    if (row.textil && row.r.some(x=>x.t.length===0)) issues.push("Falta algún textil");
+    const cells = row.r.map((x,i)=>{
+      const prev = i>0 ? row.r[i-1].c[0]?.fecha : null, cur = x.c[0]?.fecha;
+      const gap = prev && cur ? daysBetween(prev,cur) : null;
+      return `<td>${dateInput(row.id, x.c[0])}${row.textil?`<div style="margin-top:4px;display:flex;align-items:center;gap:4px"><span class="tag t">T</span>${dateInput(row.id, x.t[0])}</div>`:""}${gap!==null?`<span class="gap${gap<75?" short":""}">+${(gap/30.4).toFixed(1)} meses</span>`:""}</td>`;
+    }).join("");
+    html += `<tr><td class="store">${storeLabel(row.id)}</td><td>${row.textil?'<span class="tag t">Sí</span>':'<span class="gap">No</span>'}</td>${cells}
+      <td>${issues.length?`<span class="tag warn" title="${esc(issues.join(" · "))}">${issues.length} aviso${issues.length>1?"s":""}</span>`:'<span class="tag ok">OK</span>'}</td>
+      <td>${S.canWrite?`<button class="iconbtn" data-delstore="${row.id}" aria-label="Eliminar tienda ${storeLabel(row.id)}" title="Eliminar tienda (cierre)">×</button>`:""}</td></tr>`;
+    if (S.confirmDel===row.id) html += `<tr><td colspan="7"><div class="confirm">¿Eliminar ${storeLabel(row.id)} y todos sus inventarios de 2027? <button class="btn danger" data-delconfirm="${row.id}">Sí, eliminar</button><button class="btn" data-delcancel>Cancelar</button></div></td></tr>`;
+  }
+  if (!rows.length) html = `<tr><td colspan="7" class="gap" style="padding:20px">Ninguna tienda coincide con la búsqueda.</td></tr>`;
+  $("#ttable tbody").innerHTML = html;
+}
+
+function renderConfig(){
+  const c = S.config;
+  if (document.activeElement?.id!=="capC") $("#capC").value = c.capTotal||6;
+  for (const [id,k] of [["grpF","faciles"],["grpC","conflictivas"]]) if (document.activeElement?.id!==id) $("#"+id).value = ((c.grupos||{})[k]||[]).join(", ");
+  for (const id of ["capC","grpF","grpC","addBlk","addEv"]) $("#"+id).disabled = !S.canWrite;
+  if (!document.activeElement?.dataset?.eid){
+    const dis = S.canWrite?"":"disabled";
+    $("#elist").innerHTML = [...(c.eventos||[])].sort((a,b)=>a.ini.localeCompare(b.ini)).map(e=>`<div class="eitem" data-ev="${esc(e.tipo||"otro")}">
+      <select data-eid="${esc(e.id)}" data-f="tipo" aria-label="Tipo de evento" ${dis}>${Object.entries(EVK).map(([k,v])=>`<option value="${k}" ${(e.tipo||"otro")===k?"selected":""}>${v}</option>`).join("")}</select>
+      <input type="date" value="${esc(e.ini)}" data-eid="${esc(e.id)}" data-f="ini" aria-label="Desde" ${dis}>
+      <span>→</span>
+      <input type="date" value="${esc(e.fin)}" data-eid="${esc(e.id)}" data-f="fin" aria-label="Hasta" ${dis}>
+      <input type="text" value="${esc(e.label)}" data-eid="${esc(e.id)}" data-f="label" aria-label="Nombre" ${dis}>
+      <label class="gap" style="margin:0;display:inline-flex;gap:4px;align-items:center">máx/día <input type="number" min="0" max="20" style="width:56px" value="${e.cap?esc(e.cap):""}" placeholder="—" data-eid="${esc(e.id)}" data-f="cap" aria-label="Máximo de inventarios al día durante el evento" ${dis}></label>
+      <span class="gap">${daysBetween(e.ini,e.fin)+1} días</span>
+      ${S.canWrite?`<button class="iconbtn" data-delev="${esc(e.id)}" aria-label="Quitar evento">×</button>`:""}
+    </div>`).join("") || `<p>No hay eventos marcados.</p>`;
+  }
+  const ae = document.activeElement?.dataset?.bid;
+  if (ae) return;
+  $("#blist").innerHTML = [...c.bloqueos].sort((a,b)=>a.ini.localeCompare(b.ini)).map(b=>`<div class="bitem">
+    <input type="date" value="${esc(b.ini)}" data-bid="${esc(b.id)}" data-f="ini" aria-label="Desde" ${S.canWrite?"":"disabled"}>
+    <span>→</span>
+    <input type="date" value="${esc(b.fin)}" data-bid="${esc(b.id)}" data-f="fin" aria-label="Hasta" ${S.canWrite?"":"disabled"}>
+    <input type="text" value="${esc(b.label)}" data-bid="${esc(b.id)}" data-f="label" aria-label="Motivo" ${S.canWrite?"":"disabled"}>
+    <span class="gap">${daysBetween(b.ini,b.fin)+1} días</span>
+    ${S.canWrite?`<button class="iconbtn" data-delblk="${esc(b.id)}" aria-label="Quitar periodo">×</button>`:""}
+  </div>`).join("") || `<p>No hay periodos bloqueados.</p>`;
+}
+
+function renderDrawer(){
+  const f = S.drawerDate, list = byDate.get(f)||[], {c,t} = dayCounts(f), b = blockOf(f);
+  const opts = [...S.stores.keys()].sort((a,b)=>a-b).map(id=>`<option value="${id}">${storeLabel(id)}${S.stores.get(id).textil?" (textil)":""}</option>`).join("");
+  const dr = $("#drawer");
+  const keepFocus = dr.contains(document.activeElement) && document.activeElement.matches("input[type=text]") ? document.activeElement.dataset : null;
+  dr.innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+      <div><h2 id="dTitle">${esc(fmtLong(f))}</h2><div class="sub">${c} calzado · ${t} textil · ${c+t} de ${capFor(f)} como máximo</div></div>
+      <button class="iconbtn" id="dClose" aria-label="Cerrar">×</button>
+    </div>
+    ${evOf(f).map(e=>`<div class="notice" data-ev="${esc(e.tipo||"otro")}" style="background:var(--evs);color:var(--ev)"><strong>${esc(e.label)}</strong> · ${esc(fmt(e.ini))} → ${esc(fmt(e.fin))}</div>`).join("")}
+    ${b?`<div class="notice">Periodo sin inventarios: ${esc(b.label)} (${esc(fmt(b.ini))} → ${esc(fmt(b.fin))})</div>`:""}
+    ${c+t>capFor(f)?`<div class="notice bad">Este día supera el máximo de ${capFor(f)} inventarios.</div>`:""}
+    ${clashes(f).map(m=>`<div class="notice bad">${esc(m)}</div>`).join("")}
+    ${dowIdx(f)>=5?`<div class="notice">Es fin de semana.</div>`:""}
+    ${list.length && S.canWrite ? `<div class="dactions">${list.every(x=>x.inv.hecho)
+        ? `<button class="btn sm" id="markAll" data-v="0">Desmarcar todos</button><span class="okc">✓ Todo el día procesado</span>`
+        : `<button class="btn primary sm" id="markAll" data-v="1">✓ Marcar todos como procesados</button><span class="gap" style="margin:0">${list.filter(x=>x.inv.hecho).length}/${list.length} procesados</span>`}</div>` : ""}
+    <div class="dlist">${list.length? list.map(x=>`<div class="ditem${x.inv.hecho?" done":""}">
+        ${S.canWrite?`<label class="tick${x.inv.hecho?" on":""}"><input type="checkbox" data-done="${x.id}|${esc(x.inv.id)}" ${x.inv.hecho?"checked":""}> Procesado</label>`:(x.inv.hecho?'<span class="okc">✓ Procesado</span>':"")}
+        ${chip(x)}
+        <span class="gap" style="margin:0">Ronda ${x.inv.ronda}</span>
+        ${S.canWrite?`<button class="btn sm" data-pend="${x.id}|${esc(x.inv.id)}" title="La tienda ha avisado de cambio pero aún no hay fecha">Sin fecha nueva</button>`:""}
+        ${S.canWrite?`<input type="date" min="${YEAR}-01-01" max="${YEAR}-12-31" value="${esc(x.inv.fecha)}" data-store="${x.id}" data-inv="${esc(x.inv.id)}" aria-label="Mover a otra fecha">
+        <select data-store="${x.id}" data-inv="${esc(x.inv.id)}" data-f="tipo" aria-label="Tipo"><option ${x.inv.tipo==="CALZADO"?"selected":""}>CALZADO</option><option ${x.inv.tipo==="TEXTIL"?"selected":""}>TEXTIL</option></select>
+        <select data-store="${x.id}" data-inv="${esc(x.inv.id)}" data-f="ronda" aria-label="Ronda">${[1,2,3].map(r=>`<option value="${r}" ${x.inv.ronda===r?"selected":""}>R${r}</option>`).join("")}</select>
+        <input type="text" placeholder="Nota (vacaciones, cambio…)" value="${esc(x.inv.nota||"")}" data-store="${x.id}" data-inv="${esc(x.inv.id)}" data-f="nota" aria-label="Nota">
+        <button class="iconbtn" data-delinv="${x.id}|${esc(x.inv.id)}" aria-label="Quitar inventario">×</button>`:(x.inv.nota?`<span>${esc(x.inv.nota)}</span>`:"")}
+      </div>`).join("") : `<div class="empty-state" style="padding:16px">No hay inventarios este día.</div>`}</div>
+    ${S.canWrite?`<div class="form">
+      <strong>Añadir inventario este día</strong>
+      <label>Tienda<select id="aStore">${opts}</select></label>
+      <div class="row" style="margin:0">
+        <label>Tipo<select id="aTipo"><option>CALZADO</option><option>TEXTIL</option></select></label>
+        <label>Ronda<select id="aRonda"><option value="1">R1</option><option value="2">R2</option><option value="3">R3</option></select></label>
+      </div>
+      <button class="btn primary" id="aSave">Añadir</button>
+    </div>`:""}`;
+  const m = parse(f).getMonth(); $("#aRonda") && ($("#aRonda").value = m<4?"1":m<8?"2":"3");
+  if (keepFocus){ const el = dr.querySelector(`input[data-inv="${keepFocus.inv}"][data-store="${keepFocus.store}"][data-f="nota"]`); el && el.focus(); }
+}
+
+/* ---------- escritura ---------- */
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toast._t); toast._t=setTimeout(()=>t.hidden=true,2200); }
+const queue = new Map();
+let inflight = 0;
+function saveState(kind){
+  const el = $("#saveState"); if (!el) return;
+  el.className = "savestate" + (kind==="ok"?" ok":kind==="err"?" err":"");
+  el.textContent = kind==="busy" ? "Guardando…" : kind==="ok" ? "✓ Guardado para todos" : kind==="err" ? "⚠ Cambios sin guardar" : "";
+}
+function noPermission(){
+  S.canWrite = false; $("#perm").hidden = false; saveState("err"); render();
+  toast("No se ha guardado: tu acceso es de solo lectura.");
+}
+async function saveStore(id, mutate, msg){
+  const st = S.stores.get(id); if (!st || !S.db) return;
+  const next = JSON.parse(JSON.stringify(st)); mutate(next);
+  S.stores.set(id, next); render();
+  inflight++; saveState("busy");
+  const prev = queue.get(id) || Promise.resolve();
+  const write = () => S.db.collection("tiendas").doc(storeLabel(id)).set(next);
+  const p = prev.then(write).catch(e => (e && e.code==="unavailable") ? new Promise(r=>setTimeout(r,600+Math.random()*600)).then(write) : Promise.reject(e))
+   .then(()=>{ inflight--; if (!inflight) saveState("ok"); if(msg) toast(msg); })
+   .catch(e=>{
+    inflight--;
+    if (S.stores.get(id) === next) { S.stores.set(id, st); render(); }
+    if (e && e.code==="invalid_argument") noPermission();
+    else { saveState("err"); toast("No se ha podido guardar. Revisa la conexión e inténtalo de nuevo."); }
+  });
+  queue.set(id, p); return p;
+}
+function moveInv(id, invId, fecha){
+  return saveStore(id, st=>{ const i = st.inv.find(x=>x.id===invId); if (i){ i.fecha = fecha; delete i.pendiente; delete i.fechaAnterior; } }, `${storeLabel(id)} movida al ${fmt(fecha)}`);
+}
+let cfgTimer;
+function saveConfig(msg){
+  render(); clearTimeout(cfgTimer);
+  cfgTimer = setTimeout(()=>{ if (!S.db) return; saveState("busy"); S.db.doc("config/general").set(S.config).then(()=>{ saveState("ok"); msg&&toast(msg); }).catch(e=>{ if (e && e.code==="invalid_argument") noPermission(); else { saveState("err"); toast("No se han podido guardar los ajustes."); } }); }, 400);
+}
+const rid = () => Math.random().toString(36).slice(2,8);
+
+/* ---------- eventos ---------- */
+document.addEventListener("click", e => {
+  const el = e.target.closest("button"); if (!el) { if (e.target.id==="scrim") closeDrawer(); return; }
+  if (el.dataset.view){ S.view = el.dataset.view; try{localStorage.setItem("rks27-view",S.view)}catch(_){}; history.replaceState(null,"","#"+S.view); render(); return; }
+  if (el.dataset.tipo){ S.tipo = el.dataset.tipo; for (const b of document.querySelectorAll("[data-tipo]")) b.setAttribute("aria-pressed", b===el); render(); return; }
+  if (el.dataset.ronda!==undefined && el.closest(".seg")){ S.ronda = +el.dataset.ronda; for (const b of document.querySelectorAll(".seg [data-ronda]")) b.setAttribute("aria-pressed", b===el); render(); return; }
+  if (el.dataset.month!==undefined){ S.month = +el.dataset.month; S.view="mes"; try{localStorage.setItem("rks27-month",S.month)}catch(_){}; history.replaceState(null,"","#mes"); render(); return; }
+  if (el.id==="prevM"||el.id==="nextM"){ S.month = (S.month + (el.id==="nextM"?1:11))%12; try{localStorage.setItem("rks27-month",S.month)}catch(_){}; render(); return; }
+  if (el.dataset.day && !el.classList.contains("empty")){ openDrawer(el.dataset.day); return; }
+  if (el.classList.contains("chip") && el.dataset.store){ const f = (S.stores.get(+el.dataset.store).inv.find(i=>i.id===el.dataset.inv)||{}).fecha; if (f) openDrawer(f); return; }
+  if (el.id==="dClose"){ closeDrawer(); return; }
+  if (el.id==="warnBtn"){ S.showWarn = !S.showWarn; render(); if (!warnCount) toast("No hay avisos"); return; }
+  if (el.id==="aSave"){
+    const id = +$("#aStore").value, tipo = $("#aTipo").value, ronda = +$("#aRonda").value, f = S.drawerDate;
+    saveStore(id, st=>{ st.inv.push({id:"x"+rid(), fecha:f, tipo, ronda}); }, `${storeLabel(id)} añadida al ${fmt(f)}`); return;
+  }
+  if (el.id==="markAll"){
+    const f = S.drawerDate, v = el.dataset.v==="1", ids = [...new Set((byDate.get(f)||[]).map(x=>x.id))];
+    ids.forEach((id,k)=> saveStore(id, st=>{ for (const i of st.inv) if (i.fecha===f) i.hecho = v; }, k===ids.length-1 ? (v?"Día marcado como procesado":"Día desmarcado") : null)); return;
+  }
+  if (el.dataset.pend){ const [id, invId] = el.dataset.pend.split("|");
+    saveStore(+id, st=>{ const i = st.inv.find(x=>x.id===invId); if (i){ i.fechaAnterior = i.fecha; i.fecha = ""; i.pendiente = true; i.hecho = false; } }, `${storeLabel(+id)} en pendientes de nueva fecha`); return; }
+  if (el.dataset.delinv){ const [id, invId] = el.dataset.delinv.split("|"); saveStore(+id, st=>{ st.inv = st.inv.filter(i=>i.id!==invId); }, "Inventario quitado"); return; }
+  if (el.dataset.sort){ const k = el.dataset.sort; S.sort = {key:k, dir: S.sort.key===k ? -S.sort.dir : 1}; render(); return; }
+  if (el.dataset.delstore){ S.confirmDel = +el.dataset.delstore; render(); return; }
+  if (el.dataset.delcancel!==undefined){ S.confirmDel = null; render(); return; }
+  if (el.dataset.delconfirm){ const id = +el.dataset.delconfirm; S.confirmDel=null; S.stores.delete(id); render();
+    S.db.collection("tiendas").doc(storeLabel(id)).delete().then(()=>toast(`${storeLabel(id)} eliminada`)).catch(()=>toast("No se ha podido eliminar.")); return; }
+  if (el.id==="addStoreBtn"){ $("#addStoreForm").hidden = false; $("#nsNum").focus(); return; }
+  if (el.id==="nsCancel"){ $("#addStoreForm").hidden = true; return; }
+  if (el.id==="nsSave"){
+    const n = parseInt($("#nsNum").value,10); if (!n || n<1){ toast("Escribe el número de tienda."); return; }
+    if (S.stores.has(n)){ toast(`${storeLabel(n)} ya existe.`); return; }
+    const tex = $("#nsTex").checked; const inv = [];
+    for (const r of [1,2,3]){ inv.push({id:`R${r}C`, fecha:"", tipo:"CALZADO", ronda:r}); if (tex) inv.push({id:`R${r}T`, fecha:"", tipo:"TEXTIL", ronda:r}); }
+    const doc = {tienda:n, textil:tex, inv}; S.stores.set(n, doc); $("#addStoreForm").hidden = true; $("#nsNum").value=""; $("#nsTex").checked=false;
+    render();
+    S.db.collection("tiendas").doc(storeLabel(n)).set(doc).then(()=>toast(`${storeLabel(n)} creada: pon sus fechas en la tabla`)).catch(()=>toast("No se ha podido crear la tienda.")); return;
+  }
+  if (el.id==="addBlk"){ const f = `${YEAR}-06-01`; S.config.bloqueos.push({id:"b"+rid(), ini:f, fin:f, label:"Sin inventarios"}); saveConfig("Periodo añadido"); return; }
+  if (el.id==="addEv"){ (S.config.eventos ||= []).push({id:"e"+rid(), ini:`${YEAR}-06-01`, fin:`${YEAR}-06-07`, label:"Nuevo evento", tipo:"otro"}); saveConfig("Evento añadido"); return; }
+  if (el.dataset.delev){ S.config.eventos = (S.config.eventos||[]).filter(e=>e.id!==el.dataset.delev); saveConfig("Evento quitado"); return; }
+  if (el.dataset.delblk){ S.config.bloqueos = S.config.bloqueos.filter(b=>b.id!==el.dataset.delblk); saveConfig("Periodo quitado"); return; }
+});
+$("#scrim").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", e => { if (e.key==="Escape" && S.drawerDate) closeDrawer(); });
+document.addEventListener("change", e => {
+  const el = e.target;
+  if (el.dataset.done){ const [id, invId] = el.dataset.done.split("|"), v = el.checked;
+    saveStore(+id, st=>{ const i = st.inv.find(x=>x.id===invId); if (i) i.hecho = v; }, v ? `${storeLabel(+id)} procesada` : `${storeLabel(+id)} desmarcada`); return; }
+  if (el.matches("input[type=date][data-inv]")){ if (!el.value) return;
+    if (!inYear(el.value)){ toast(`La fecha tiene que ser de ${YEAR}. No se ha guardado.`); el.value = ""; render(); return; }
+    el.blur(); moveInv(+el.dataset.store, el.dataset.inv, el.value); if (S.drawerDate && el.closest("#drawer")) {} return; }
+  if (el.matches("select[data-inv]")){ const v = el.dataset.f==="ronda" ? +el.value : el.value; saveStore(+el.dataset.store, st=>{ const i = st.inv.find(x=>x.id===el.dataset.inv); if (i) i[el.dataset.f]=v; }, "Guardado"); return; }
+  if (el.matches("input[type=text][data-inv]")){ saveStore(+el.dataset.store, st=>{ const i = st.inv.find(x=>x.id===el.dataset.inv); if (i) i.nota = el.value.trim(); }, "Nota guardada"); return; }
+  if (el.id==="capC"){ S.config.capTotal = Math.max(1, parseInt(el.value,10)||1); saveConfig("Máximo guardado"); return; }
+  if (el.dataset.grp){ const nums = [...new Set(el.value.split(/[^0-9]+/).filter(Boolean).map(Number))]; (S.config.grupos ||= {})[el.dataset.grp] = nums; el.blur(); saveConfig("Grupo guardado"); return; }
+  if (el.dataset.eid){ const ev = (S.config.eventos||[]).find(x=>x.id===el.dataset.eid); if (!ev) return; ev[el.dataset.f] = el.dataset.f==="cap" ? (parseInt(el.value,10)||0) : el.value;
+    if (el.dataset.f==="tipo" && Object.values(EVK).includes(ev.label)) ev.label = EVK[el.value];
+    if (ev.fin < ev.ini) ev.fin = ev.ini; el.blur(); saveConfig("Evento guardado"); return; }
+  if (el.dataset.bid){ const b = S.config.bloqueos.find(x=>x.id===el.dataset.bid); if (!b) return; b[el.dataset.f] = el.value; if (b.fin < b.ini) b.fin = b.ini; el.blur(); saveConfig("Periodo guardado"); return; }
+});
+$("#q").addEventListener("input", e => { S.q = e.target.value.trim(); render(); });
+
+/* arrastrar y soltar */
+let dragInfo = null;
+document.addEventListener("dragstart", e => { const c = e.target.closest?.(".chip[draggable]"); if (!c) return; dragInfo = {id:+c.dataset.store, inv:c.dataset.inv}; e.dataTransfer.effectAllowed="move"; try{e.dataTransfer.setData("text/plain", c.dataset.store)}catch(_){} });
+document.addEventListener("dragover", e => { const d = e.target.closest?.("[data-drop]"); if (!d || !dragInfo) return; e.preventDefault(); document.querySelectorAll(".day.drop").forEach(x=>x!==d&&x.classList.remove("drop")); d.classList.add("drop"); });
+document.addEventListener("dragleave", e => { const d = e.target.closest?.("[data-drop]"); if (d && !d.contains(e.relatedTarget)) d.classList.remove("drop"); });
+document.addEventListener("drop", e => { const d = e.target.closest?.("[data-drop]"); if (!d || !dragInfo) return; e.preventDefault(); d.classList.remove("drop"); const info = dragInfo; dragInfo=null;
+  const cur = S.stores.get(info.id)?.inv.find(i=>i.id===info.inv); if (cur && cur.fecha!==d.dataset.drop) moveInv(info.id, info.inv, d.dataset.drop); });
+document.addEventListener("dragend", () => { dragInfo=null; document.querySelectorAll(".day.drop").forEach(x=>x.classList.remove("drop")); });
+
+function openDrawer(f){ S.drawerDate = f; $("#drawer").hidden = false; $("#scrim").hidden = false; renderDrawer(); $("#dClose")?.focus(); }
+function closeDrawer(){ S.drawerDate = null; $("#drawer").hidden = true; $("#scrim").hidden = true; }
+
+/* exportar */
+async function setupExport(){
+  const dl = await window.claude?.use?.("downloads"); if (!dl) return;
+  const b = $("#exportBtn"); b.hidden = false;
+  b.title = "Excel con el calendario en colores: cada tienda elige su T y ve sus fechas";
+  const load = src => new Promise((ok, ko) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+  b.addEventListener("click", async () => {
+    if (b.disabled) return;
+    b.disabled = true; const txt = b.textContent; b.textContent = "Preparando Excel…";
+    try {
+      if (!window.ExcelJS) await load("https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js");
+      if (!window.rksExcel) await load("excel.js");
+      const q = S.q.replace(/^t/i,""), pre = q && S.stores.has(+q) ? storeLabel(+q) : null;
+      const wb = window.rksExcel(window.ExcelJS, [...S.stores.values()], S.config, {tienda: pre});
+      const buf = await wb.xlsx.writeBuffer();
+      await dl.save({filename:`Calendario_Inventarios_RKS_2027${pre?"_"+pre:""}.xlsx`, data:new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})});
+      toast("Excel listo");
+    } catch(e){ if (e?.code!=="declined") toast("No se ha podido preparar el Excel."); }
+    finally { b.disabled = false; b.textContent = txt; }
+  });
+}
+
+/* ---------- arranque ---------- */
+render();
+(async () => {
+  const status = $("#status");
+  const db = await window.claude?.use?.("db");
+  if (!db){ status.textContent = "No se puede acceder a los datos del calendario desde esta vista. Abre el enlace con tu cuenta."; status.classList.add("err"); return; }
+  S.db = db;
+  const user = await window.claude.use("user");
+  if (user){ const w = await user.can("data.write"); if (w===false){ S.canWrite=false; $("#perm").hidden = false; } }
+  let got = {t:false,c:false};
+  const timer = setTimeout(()=>{ if (!got.t){ status.textContent = "Los datos tardan en llegar. Comprueba la conexión; se cargarán solos."; status.classList.add("err"); } }, 10000);
+  db.collection("tiendas").onSnapshot(snap => {
+    const m = new Map(); for (const d of snap.docs){ const v = d.data(); if (v && v.tienda) m.set(+v.tienda, JSON.parse(JSON.stringify(v))); }
+    S.stores = m; S.loaded = true;
+    if (!snap.metadata.fromCache){ got.t = true; clearTimeout(timer); status.classList.remove("err"); }
+    status.textContent = m.size ? (S.canWrite ? "Cambios guardados al momento para todo el equipo." : "Solo lectura: pide acceso de colaborador para editar.") : "Aún no hay tiendas. Añade la primera desde la vista Tiendas.";
+    render();
+  }, err => { clearTimeout(timer); status.textContent = "No se ha podido cargar el calendario."; status.classList.add("err"); });
+  db.doc("config/general").onSnapshot(snap => {
+    if (snap.exists){ const v = snap.data(); S.config = {capTotal: v.capTotal||6, grupos: JSON.parse(JSON.stringify(v.grupos||{faciles:[],conflictivas:[]})), bloqueos: JSON.parse(JSON.stringify(v.bloqueos||[])), eventos: JSON.parse(JSON.stringify(v.eventos||[]))}; }
+    render();
+  }, () => {});
+  setupExport();
+})();
+})();
+</script>
+
+</body></html>
