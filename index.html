@@ -226,6 +226,18 @@ td input.warn{border-color:var(--warn);background:var(--warn-soft)}
 .empty-state{background:var(--surface);border:1px dashed var(--line);border-radius:var(--r);padding:28px;text-align:center;color:var(--muted)}
 @media (max-width:640px){.brand h1{font-size:19px}.tools input[type=search]{width:120px}.legend{margin-left:0}}
 @media (prefers-reduced-motion:no-preference){.drawer{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(24px);opacity:.6}}}
+/* PROPUESTA al mover un inventario 3 semanas o más */
+.prop{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(64px + env(safe-area-inset-bottom,0px));width:min(500px,calc(100% - 32px));max-height:calc(100vh - 150px);overflow-y:auto;z-index:25;background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--calz);border-radius:var(--r);box-shadow:0 12px 32px rgba(0,0,0,.28);padding:14px;display:flex;flex-direction:column;gap:10px}
+.prop h3{margin:0;font-family:var(--f-display);font-stretch:110%;font-size:16px;text-wrap:balance}
+.prop p{margin:0;font-size:13px;color:var(--muted)}
+.prop p b{color:var(--ink)}
+.pitem{display:grid;grid-template-columns:auto auto 1fr auto;gap:4px 8px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:6px}
+.pitem.off{opacity:.6}
+.pitem input[type=checkbox]{width:18px;height:18px;accent-color:var(--calz)}
+.pitem input[type=date]{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--bg);font-family:var(--f-mono);font-size:12px}
+.pitem .de{font-size:12px;color:var(--muted)}
+.pitem .por{grid-column:1/-1;font-size:12px;color:var(--muted)}
+.pitem .por.mal{color:var(--bad);font-weight:600}
 </style>
 
 <header class="top">
@@ -674,7 +686,9 @@ async function saveStore(id, mutate, msg){
   queue.set(id, p); return p;
 }
 function moveInv(id, invId, fecha){
-  return saveStore(id, st=>{ const i = st.inv.find(x=>x.id===invId); if (i){ i.fecha = fecha; delete i.pendiente; delete i.fechaAnterior; } }, `${storeLabel(id)} movida al ${fmt(fecha)}`);
+  const previo = ((S.stores.get(id)||{}).inv||[]).find(x=>x.id===invId), desde = previo && (previo.fecha || previo.fechaAnterior);
+  return saveStore(id, st=>{ const i = st.inv.find(x=>x.id===invId); if (i){ i.fecha = fecha; delete i.pendiente; delete i.fechaAnterior; } }, `${storeLabel(id)} movida al ${fmt(fecha)}`)
+    ?.then(()=>{ const i = ((S.stores.get(id)||{}).inv||[]).find(x=>x.id===invId); if (desde && i && i.fecha===fecha) alMover(id, invId, desde, fecha); });
 }
 let cfgTimer;
 function saveConfig(msg){
@@ -682,6 +696,131 @@ function saveConfig(msg){
   cfgTimer = setTimeout(()=>{ if (!S.db) return; saveState("busy"); S.db.doc("config/general").set(S.config).then(()=>{ saveState("ok"); msg&&toast(msg); }).catch(e=>{ if (e && e.code==="invalid_argument") noPermission(); else { saveState("err"); toast("No se han podido guardar los ajustes."); } }); }, 400);
 }
 const rid = () => Math.random().toString(36).slice(2,8);
+
+/* ---------- propuesta para los otros inventarios ----------
+   Si un inventario se mueve 3 semanas o más, se propone mover los demás de la tienda
+   lo mismo, para que queden las mismas semanas entre ellos. Nada se guarda sin aceptar. */
+const PROP_DIAS = 21, PROP_MARGEN = 14, PROP_BUSCA = 60, PROP_SEPARA = 75;
+const propuestas = []; // {id, invId, desde, hasta, filas:[{invId, antes, ideal, fecha, si}]}
+const sumaDias = (f,n) => { const d = parse(f); d.setDate(d.getDate()+n); return iso(d.getFullYear(), d.getMonth(), d.getDate()); };
+const semanas = (a,b) => Math.round(daysBetween(a,b)/7);
+
+// Por qué no vale un día para un inventario ("" si vale). finales: Map invId -> fecha ya decidida de esa tienda.
+function pegaDia(id, inv, f, finales, antes){
+  if (!inYear(f)) return `cae fuera de ${YEAR}`;
+  if (f < todayIso) return "ya ha pasado";
+  if (dowIdx(f) >= 5) return "es fin de semana";
+  if (dowIdx(f) === 4) return "es viernes";
+  const b = blockOf(f); if (b) return `es periodo sin inventarios${b.label && b.label!=="Sin inventarios" ? ` (${b.label})` : ""}`;
+  const otros = (byDate.get(f)||[]).filter(x=>x.id!==id);
+  for (const [k,g] of finales){
+    if (k===inv.id) continue;
+    if (g===f) return "la tienda ya tiene otro inventario ese día";
+    const a0 = antes.get(k), mio = antes.get(inv.id); if (!a0 || !mio) continue;
+    if ((a0.fecha < mio.fecha) !== (g < f)) return "cambiaría el orden de los inventarios";
+    if (a0.tipo===inv.tipo && Math.abs(daysBetween(a0.fecha,mio.fecha)) >= PROP_SEPARA && Math.abs(daysBetween(g,f)) < PROP_SEPARA) return `queda a menos de 2 meses y medio de la ronda ${a0.ronda}`;
+  }
+  if (otros.length + 1 > capFor(f)) return `ese día está completo (${otros.length} de ${capFor(f)})`;
+  for (const g of Object.values(S.config.grupos||{})) if (g.includes(id)){ const c = otros.find(x=>g.includes(x.id)); if (c) return `coincide con ${storeLabel(c.id)}`; }
+  return "";
+}
+// Fechas de la tienda antes del movimiento, con las que se miden las semanas.
+function fechasAntes(p){
+  const m = new Map(), inv = (S.stores.get(p.id)||{}).inv||[];
+  for (const i of inv){ const fila = p.filas.find(x=>x.invId===i.id), f = i.id===p.invId ? p.desde : fila ? fila.antes : i.fecha; if (inYear(f)) m.set(i.id, {fecha:f, tipo:i.tipo, ronda:i.ronda}); }
+  return m;
+}
+function fechasFinales(p){
+  const m = new Map(); for (const i of (S.stores.get(p.id)||{}).inv||[]) if (!needsDate(i)) m.set(i.id, i.fecha);
+  m.set(p.invId, p.hasta); for (const x of p.filas) m.set(x.invId, x.si && x.fecha ? x.fecha : x.antes);
+  return m;
+}
+function calcular(p){
+  derive();
+  const st = S.stores.get(p.id), salto = daysBetween(p.desde, p.hasta), movido = st.inv.find(i=>i.id===p.invId);
+  const mover = st.inv.filter(i => i.id!==p.invId && !i.hecho && !needsDate(i) && i.fecha>=todayIso);
+  p.filas = mover.map(i=>({invId:i.id, antes:i.fecha, ideal:"", fecha:"", si:true}));
+  const antes = fechasAntes(p), finales = new Map([[p.invId, p.hasta]]);
+  for (const i of st.inv) if (i.id!==p.invId && !needsDate(i) && !mover.includes(i)) finales.set(i.id, i.fecha);
+  // rondas más cercanas primero y, en cada una, antes el tipo que se ha movido: su pareja (calzado o textil) la sigue
+  mover.sort((a,b)=> Math.abs(a.ronda-movido.ronda)-Math.abs(b.ronda-movido.ronda) || (a.tipo!==movido.tipo)-(b.tipo!==movido.tipo));
+  const pareja = i => st.inv.find(x=>x.tipo!==i.tipo && x.ronda===i.ronda && antes.has(x.id));
+  // Vale si queda a 2 semanas como mucho de la fecha exacta (y a menos de la mitad de lo movido); si no, solo se informa.
+  const buscar = (i, ideal, fin, cabe) => {
+    for (let n=0; n<=PROP_BUSCA; n++) for (const f of n ? [sumaDias(ideal,n), sumaDias(ideal,-n)] : [ideal])
+      if (f!==i.fecha && !pegaDia(p.id, i, f, fin, antes) && (!cabe || cabe(f))) return n <= Math.min(PROP_MARGEN, Math.abs(salto)/2) ? {fecha:f} : {libre:f};
+    return {};
+  };
+  for (const i of mover){
+    const fila = p.filas.find(x=>x.invId===i.id), par = pareja(i), manda = par && i.tipo!==movido.tipo && finales.has(par.id);
+    if (manda && par.id!==p.invId && finales.get(par.id)===antes.get(par.id).fecha){ fila.si = false; fila.quieto = true; fila.ideal = i.fecha; finales.set(i.id, i.fecha); continue; }
+    const dif = par ? daysBetween(antes.get(par.id).fecha, i.fecha) : 0;
+    fila.ideal = manda ? sumaDias(finales.get(par.id), dif) : sumaDias(i.fecha, salto);
+    fila.motivo = pegaDia(p.id, i, fila.ideal, finales, antes);
+    let r;
+    if (par && !manda && mover.includes(par)){ // que quepa también su pareja; si no, que al menos no se crucen
+      r = buscar(i, fila.ideal, finales, f => !!buscar(par, sumaDias(f,-dif), new Map(finales).set(i.id,f)).fecha);
+      if (!r.fecha){ const s = buscar(i, fila.ideal, new Map(finales).set(par.id, par.fecha)); if (s.fecha || !r.libre) r = s; if (!r.fecha && !fila.motivo) fila.motivo = `no cabe junto con el ${par.tipo.toLowerCase()} de esa ronda`; }
+    } else r = buscar(i, fila.ideal, finales);
+    Object.assign(fila, r);
+    if (fila.fecha) finales.set(i.id, fila.fecha); else { fila.si = false; finales.set(i.id, i.fecha); }
+  }
+  // repaso final: lo que incumpla algo con las fechas que quedan no va marcado (ni su pareja); se explica y se decide a mano
+  for (let otra = true; otra;){ otra = false;
+    for (const x of p.filas){ const i = st.inv.find(y=>y.id===x.invId); if (!x.si || !x.fecha || !pegaDia(p.id, i, x.fecha, fechasFinales(p), antes)) continue;
+      const par = pareja(i), y = par && p.filas.find(z=>z.invId===par.id); x.si = false; if (y) y.si = false; otra = true; }
+  }
+  p.filas.sort((a,b)=>a.antes.localeCompare(b.antes));
+}
+function alMover(id, invId, desde, hasta){
+  const k = propuestas.findIndex(p=>p.id===id), abierta = propuestas[k];
+  if (abierta && abierta.invId!==invId){ abierta.filas = abierta.filas.filter(x=>x.invId!==invId); if (!abierta.filas.length) propuestas.splice(k,1); pintarPropuesta(); return; }
+  if (abierta){ desde = abierta.desde; propuestas.splice(k,1); }
+  if (inYear(desde) && Math.abs(daysBetween(desde,hasta)) >= PROP_DIAS){
+    const p = {id, invId, desde, hasta, filas:[]}; calcular(p); if (p.filas.length) propuestas.unshift(p);
+  }
+  pintarPropuesta();
+}
+function pintarPropuesta(){
+  let el = $("#prop"); const p = propuestas[0], st = p && S.stores.get(p.id);
+  if (!st){ if (el) el.remove(); if (p){ propuestas.shift(); pintarPropuesta(); } return; }
+  if (!el){ el = document.createElement("section"); el.id = "prop"; el.className = "prop"; el.setAttribute("aria-live","polite"); el.setAttribute("aria-label","Propuesta de fechas"); document.body.appendChild(el); }
+  derive();
+  const inv = x => st.inv.find(i=>i.id===x), mov = inv(p.invId), antes = fechasAntes(p), fin = fechasFinales(p);
+  const ritmo = m => { const l = [...antes].filter(([k,v])=>v.tipo===mov.tipo && m.has(k)).sort((a,b)=>a[1].fecha.localeCompare(b[1].fecha)).map(([k])=>m.get(k)); return l.slice(1).map((f,i)=>semanas(l[i],f)).join(" y "); };
+  const dias = daysBetween(p.desde,p.hasta), sem = Math.round(Math.abs(dias)/7), n = p.filas.filter(x=>x.si).length;
+  el.innerHTML = `<h3>${storeLabel(p.id)} se ha movido ${sem} semanas ${dias>0?"más tarde":"antes"}</h3>
+    <p>¿Movemos también los otros para mantener la separación?${propuestas.length>1?` · Quedan ${propuestas.length} propuestas`:""}</p>
+    ${p.filas.map((x,k)=>{ const i = inv(x.invId); if (!i) return "";
+      const mal = x.si && (x.fecha ? pegaDia(p.id, i, x.fecha, fin, antes) : "elige una fecha");
+      const dif = x.fecha ? daysBetween(x.ideal,x.fecha) : 0, pero = !x.si && x.fecha ? pegaDia(p.id, i, x.fecha, new Map(fin).set(i.id,x.fecha), antes) : "";
+      const txt = x.quieto && !x.fecha ? `Se queda igual, porque el ${i.tipo==="TEXTIL"?"calzado":"textil"} de esa ronda tampoco se mueve.` : mal ? "⚠ "+mal : pero ? `Sin marcar: en esa fecha ${pero}. Márcalo si te vale.` : !x.fecha ? `No hay hueco cerca del ${fmt(x.ideal)} (${x.motivo}). ${x.libre ? `El día libre más próximo es el ${fmt(x.libre)}. ` : ""}Se queda igual, o elige tú la fecha.` : dif ? `Lo exacto era el ${fmt(x.ideal)}, pero ${x.motivo || "ese día no cabían el calzado y el textil"}.` : "";
+      return `<div class="pitem${x.si?"":" off"}"><input type="checkbox" data-prop="${k}" ${x.si?"checked":""} aria-label="Mover la ronda ${i.ronda}"><span class="chip ${i.tipo==="TEXTIL"?"t":"c"}">R${i.ronda}${i.tipo==="TEXTIL"?" textil":""}</span><span class="de">${esc(fmt(x.antes))} →</span><input type="date" data-prop="${k}" min="${YEAR}-01-01" max="${YEAR}-12-31" value="${esc(x.fecha)}" aria-label="Fecha propuesta de la ronda ${i.ronda}">${txt?`<span class="por${mal?" mal":""}">${esc(txt)}</span>`:""}</div>`; }).join("")}
+    <p>Semanas entre inventarios: antes <b>${ritmo(new Map([...antes].map(([k,v])=>[k,v.fecha])))}</b> · así quedan <b>${ritmo(fin)}</b></p>
+    <div class="dactions"><button class="btn primary" id="propSi" ${n?"":"disabled"}>Aplicar propuesta</button><button class="btn" id="propNo">Dejar los otros como están</button></div>`;
+}
+document.addEventListener("change", e => {
+  const el = e.target, p = propuestas[0]; if (!p || el.dataset.prop===undefined) return;
+  const x = p.filas[+el.dataset.prop]; if (el.type==="checkbox") x.si = el.checked; else { x.fecha = el.value; x.si = !!el.value; }
+  pintarPropuesta();
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("#propSi,#propNo"); if (!b) return;
+  const p = propuestas[0]; if (!p) return;
+  if (b.id==="propSi"){
+    const st = S.stores.get(p.id), filas = p.filas.filter(x=>x.si && x.fecha);
+    if (p.filas.some(x=>x.si && !inYear(x.fecha))){ toast("Elige una fecha para cada inventario marcado."); return; }
+    // si alguien ha cambiado algo mientras tanto, no se pisa: se vuelve a calcular
+    const igual = st && (st.inv.find(i=>i.id===p.invId)||{}).fecha===p.hasta && p.filas.every(x=>{ const i = st.inv.find(y=>y.id===x.invId); return i && !i.hecho && i.fecha===x.antes; });
+    if (!igual){ propuestas.shift(); if (st && (st.inv.find(i=>i.id===p.invId)||{}).fecha===p.hasta){ calcular(p); if (p.filas.length) propuestas.unshift(p); } pintarPropuesta(); toast("Las fechas de esta tienda han cambiado. Revisa la propuesta."); return; }
+    propuestas.shift();
+    saveStore(p.id, s=>{ for (const x of filas){ const i = s.inv.find(y=>y.id===x.invId); if (i) i.fecha = x.fecha; } }, `${storeLabel(p.id)}: ${filas.length} inventario${filas.length>1?"s":""} más movido${filas.length>1?"s":""}`)
+      ?.then(()=>{ // si no se ha podido guardar, la propuesta vuelve a salir
+        const s = S.stores.get(p.id); if (!s || !S.canWrite || propuestas.some(x=>x.id===p.id)) return;
+        if (filas.every(x=>(s.inv.find(i=>i.id===x.invId)||{}).fecha===x.antes)){ propuestas.unshift(p); pintarPropuesta(); } });
+  } else propuestas.shift();
+  pintarPropuesta();
+});
 
 /* ---------- eventos ---------- */
 document.addEventListener("click", e => {
