@@ -700,7 +700,7 @@ const rid = () => Math.random().toString(36).slice(2,8);
 /* ---------- propuesta para los otros inventarios ----------
    Si un inventario se mueve 3 semanas o más, se propone mover los demás de la tienda
    lo mismo, para que queden las mismas semanas entre ellos. Nada se guarda sin aceptar. */
-const PROP_DIAS = 21, PROP_MARGEN = 14, PROP_BUSCA = 60, PROP_SEPARA = 75;
+const PROP_DIAS = 21, PROP_MARGEN = 14, PROP_BUSCA = 60, PROP_SEPARA = 75, PROP_POCOS = 3;
 const propuestas = []; // {id, invId, desde, hasta, filas:[{invId, antes, ideal, fecha, si}]}
 const sumaDias = (f,n) => { const d = parse(f); d.setDate(d.getDate()+n); return iso(d.getFullYear(), d.getMonth(), d.getDate()); };
 const semanas = (a,b) => Math.round(daysBetween(a,b)/7);
@@ -713,6 +713,7 @@ function pegaDia(id, inv, f, finales, antes){
   if (dowIdx(f) === 4) return "es viernes";
   const b = blockOf(f); if (b) return `es periodo sin inventarios${b.label && b.label!=="Sin inventarios" ? ` (${b.label})` : ""}`;
   const otros = (byDate.get(f)||[]).filter(x=>x.id!==id);
+  if (!otros.length) return "ese día no hacéis inventarios";
   for (const [k,g] of finales){
     if (k===inv.id) continue;
     if (g===f) return "la tienda ya tiene otro inventario ese día";
@@ -745,11 +746,22 @@ function calcular(p){
   // rondas más cercanas primero y, en cada una, antes el tipo que se ha movido: su pareja (calzado o textil) la sigue
   mover.sort((a,b)=> Math.abs(a.ronda-movido.ronda)-Math.abs(b.ronda-movido.ronda) || (a.tipo!==movido.tipo)-(b.tipo!==movido.tipo));
   const pareja = i => st.inv.find(x=>x.tipo!==i.tipo && x.ronda===i.ronda && antes.has(x.id));
-  // Vale si queda a 2 semanas como mucho de la fecha exacta (y a menos de la mitad de lo movido); si no, solo se informa.
-  const buscar = (i, ideal, fin, cabe) => {
-    for (let n=0; n<=PROP_BUSCA; n++) for (const f of n ? [sumaDias(ideal,n), sumaDias(ideal,-n)] : [ideal])
-      if (f!==i.fecha && !pegaDia(p.id, i, f, fin, antes) && (!cabe || cabe(f))) return n <= Math.min(PROP_MARGEN, Math.abs(salto)/2) ? {fecha:f} : {libre:f};
-    return {};
+  // Hasta 2 semanas de la fecha exacta. Dentro de ese margen van primero los días con 3 inventarios o menos (el más cercano);
+  // si no hay, el más cercano que valga. El textil busca día tranquilo solo a 1 semana, para no separarse de su calzado.
+  const cuantos = f => (byDate.get(f)||[]).filter(x=>x.id!==p.id).length;
+  const buscar = (i, ideal, fin, cabe, calma = PROP_MARGEN) => {
+    let cerca = "";
+    for (let n=0; n<=PROP_BUSCA; n++){
+      if (cerca && n>calma) return {fecha:cerca};
+      for (const f of n ? [sumaDias(ideal,n), sumaDias(ideal,-n)] : [ideal]){
+        if (cerca && cuantos(f)>PROP_POCOS) continue;
+        if (f===i.fecha || pegaDia(p.id, i, f, fin, antes) || (cabe && !cabe(f))) continue;
+        if (n>PROP_MARGEN) return {libre:f};
+        if (n<=calma && cuantos(f)<=PROP_POCOS) return {fecha:f};
+        cerca = cerca || f;
+      }
+    }
+    return cerca ? {fecha:cerca} : {};
   };
   for (const i of mover){
     const fila = p.filas.find(x=>x.invId===i.id), par = pareja(i), manda = par && i.tipo!==movido.tipo && finales.has(par.id);
@@ -759,10 +771,11 @@ function calcular(p){
     fila.motivo = pegaDia(p.id, i, fila.ideal, finales, antes);
     let r;
     if (par && !manda && mover.includes(par)){ // que quepa también su pareja; si no, que al menos no se crucen
-      r = buscar(i, fila.ideal, finales, f => !!buscar(par, sumaDias(f,-dif), new Map(finales).set(i.id,f)).fecha);
+      r = buscar(i, fila.ideal, finales, f => !!buscar(par, sumaDias(f,-dif), new Map(finales).set(i.id,f), null, 7).fecha);
       if (!r.fecha){ const s = buscar(i, fila.ideal, new Map(finales).set(par.id, par.fecha)); if (s.fecha || !r.libre) r = s; if (!r.fecha && !fila.motivo) fila.motivo = `no cabe junto con el ${par.tipo.toLowerCase()} de esa ronda`; }
-    } else r = buscar(i, fila.ideal, finales);
+    } else r = buscar(i, fila.ideal, finales, null, manda ? 7 : PROP_MARGEN);
     Object.assign(fila, r);
+    if (fila.fecha && fila.fecha!==fila.ideal && !fila.motivo && cuantos(fila.fecha)<=PROP_POCOS && cuantos(fila.ideal)>PROP_POCOS) fila.motivo = `ese día ya hay ${cuantos(fila.ideal)} inventarios y el propuesto solo tiene ${cuantos(fila.fecha)}`;
     if (fila.fecha) finales.set(i.id, fila.fecha); else { fila.si = false; finales.set(i.id, i.fecha); }
   }
   // repaso final: lo que incumpla algo con las fechas que quedan no va marcado (ni su pareja); se explica y se decide a mano
